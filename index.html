@@ -1,0 +1,693 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Расписание · КИТо-210</title>
+<style>
+  * { box-sizing: border-box; }
+  :root {
+    --primary: #8B0000;
+    --primary-light: #B22222;
+    --primary-dark: #5C0000;
+    --bg: #f5f5f5;
+    --card: #ffffff;
+    --border: #e0d6d6;
+    --text: #212121;
+    --muted: #6b6b6b;
+    --green:  #4CAF50;
+    --purple: #9C27B0;
+    --orange: #FF9800;
+    --blue:   #2196F3;
+    --red:    #E53935;
+  }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 0 20px; }
+
+  /* ── Шапка ─────────────────────────────── */
+  .topbar {
+    background: var(--primary);
+    color: #fff; padding: 14px 0;
+    box-shadow: 0 2px 8px rgba(0,0,0,.2);
+    position: sticky; top: 0; z-index: 20;
+  }
+  .topbar .wrap {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 16px; flex-wrap: wrap;
+  }
+  .topbar h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: .3px; }
+  .topbar h1 small { font-weight: 400; opacity: .85; font-size: 14px; margin-left: 8px; }
+  .topbar-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .topbar button {
+    background: rgba(255,255,255,.15); color: #fff;
+    border: 1px solid rgba(255,255,255,.3);
+    padding: 7px 16px; border-radius: 6px; cursor: pointer;
+    font-size: 14px; font-weight: 500; transition: .15s;
+  }
+  .topbar button:hover { background: rgba(255,255,255,.25); }
+  .topbar button:active { transform: translateY(1px); }
+  .topbar button.primary-action { background: #fff; color: var(--primary); border-color: #fff; }
+  .topbar button.primary-action:hover { background: #f0f0f0; }
+  .topbar button.add-btn { background: #4CAF50; border-color: #4CAF50; }
+  .topbar button.add-btn:hover { background: #43A047; }
+
+  /* ── Панель управления ────────────────── */
+  .controls {
+    display: flex; gap: 16px; align-items: center; flex-wrap: wrap;
+    margin: 20px 0 16px;
+    background: #fff; padding: 14px 18px; border-radius: 10px;
+    box-shadow: 0 1px 4px rgba(0,0,0,.06);
+    border-left: 4px solid var(--primary);
+  }
+  .controls label { font-size: 14px; color: var(--muted); font-weight: 500; }
+  .controls input[type="date"] {
+    border: 1px solid var(--border); border-radius: 6px;
+    padding: 7px 10px; font: inherit; font-size: 14px;
+    color: var(--text); background: #fafafa;
+  }
+  .week-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: #fbe9e9; color: var(--primary-dark);
+    padding: 5px 12px; border-radius: 20px; font-size: 13px; font-weight: 600;
+  }
+  .week-badge .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--primary); }
+  .btn-nav {
+    background: var(--primary); color: #fff; border: none;
+    padding: 7px 14px; border-radius: 6px; cursor: pointer;
+    font-size: 14px; font-weight: 500; transition: .15s;
+  }
+  .btn-nav:hover { background: var(--primary-light); }
+
+  /* ── Сетка дней ─────────────────────────── */
+  .grid { display: grid; gap: 14px; padding-bottom: 40px; }
+  @media (max-width: 1080px) { .grid { grid-template-columns: repeat(3, minmax(0,1fr)) !important; } }
+  @media (max-width: 720px)  { .grid { grid-template-columns: 1fr !important; } }
+
+  .day {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 10px; overflow: hidden;
+    box-shadow: 0 1px 4px rgba(0,0,0,.05);
+    display: flex; flex-direction: column;
+  }
+  .day h2 {
+    margin: 0; padding: 11px 14px;
+    background: var(--primary); color: #fff;
+    font-size: 14px; font-weight: 600;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .day h2 .count {
+    font-size: 12px; font-weight: 400; opacity: .85;
+    background: rgba(255,255,255,.2); padding: 2px 8px; border-radius: 12px;
+  }
+  .day.today h2 { background: var(--primary-dark); box-shadow: inset 0 -3px 0 #ffd700; }
+
+  .lesson { padding: 10px 14px; border-top: 1px solid var(--border); position: relative; }
+  .lesson:first-of-type { border-top: none; }
+
+  .lesson.lecture  { border-left: 4px solid var(--green); }
+  .lesson.lab      { border-left: 4px solid var(--purple); }
+  .lesson.practice { border-left: 4px solid var(--orange); }
+  .lesson.credit   { border-left: 4px solid var(--blue); }
+  .lesson.exam     { border-left: 4px solid var(--red); }
+
+  .lesson .time {
+    font-size: 12px; font-weight: 700;
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 2px;
+    padding-right: 5px;
+  }
+  .lesson.lecture  .time-range { color: var(--green); }
+  .lesson.lab      .time-range { color: var(--purple); }
+  .lesson.practice .time-range { color: var(--orange); }
+  .lesson.credit   .time-range { color: var(--blue); }
+  .lesson.exam     .time-range { color: var(--red); }
+
+  .lesson .type-badge {
+    display: inline-block; padding: 1px 7px; border-radius: 10px;
+    font-size: 10px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .4px; color: #fff;
+  }
+  .lesson.lecture  .type-badge { background: var(--green); }
+  .lesson.lab      .type-badge { background: var(--purple); }
+  .lesson.practice .type-badge { background: var(--orange); }
+  .lesson.credit   .type-badge { background: var(--blue); }
+  .lesson.exam     .type-badge { background: var(--red); }
+
+  .lesson .subject { font-weight: 600; margin: 3px 0 8px; font-size: 14px; line-height: 1.3; }
+  
+  /* Нижняя панель с действиями и ДЗ */
+  .lesson-footer {
+    display: flex; gap: 6px; align-items: flex-start; margin-top: 6px;
+  }
+  
+  .lesson .hw {
+    flex: 1;
+    min-height: 38px; resize: vertical; font: inherit; font-size: 13px;
+    border: 1px dashed #c7cbd4; border-radius: 6px; padding: 7px 10px; background: #fafbfe; transition: .15s;
+  }
+  .lesson .hw:focus { outline: 2px solid var(--primary); border-color: transparent; background: #fff; }
+  .lesson .hw.saved { border-color: var(--green); background: #f0fdf4; }
+
+  /* Кнопки управления парой */
+  .lesson-actions { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
+  .btn-icon {
+    background: #f0f0f0; border: 1px solid var(--border); border-radius: 4px; cursor: pointer;
+    width: 28px; height: 18px; display: flex; align-items: center; justify-content: center;
+    font-size: 11px; color: #333; transition: .15s; padding: 0;
+  }
+  .btn-icon:hover { background: #e0e0e0; }
+  .btn-icon.delete:hover { background: #ffcdd2; color: #d32f2f; border-color: #ef9a9a; }
+
+  .empty { padding: 18px 14px; color: var(--muted); font-size: 13px; text-align: center; }
+
+  /* ── Модальное окно (Мастер подстановок) ── */
+  .modal-overlay {
+    position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.5); display: none; align-items: center; justify-content: center; z-index: 100;
+  }
+  .modal-overlay.active { display: flex; }
+  .modal {
+    background: #fff; border-radius: 12px; width: 100%; max-width: 520px;
+    padding: 20px; box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+    max-height: 90vh; overflow-y: auto;
+  }
+  .modal h3 { margin: 0 0 5px; color: var(--primary); font-size: 18px; }
+  .modal-week-info { font-size: 13px; color: var(--muted); margin-bottom: 15px; font-weight: 500; }
+  
+  .form-group { margin-bottom: 12px; }
+  .form-group label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; font-weight: 500; }
+  .form-group input, .form-group select {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px;
+    font: inherit; font-size: 14px; color: var(--text); background: #fafafa;
+  }
+  .form-group input:focus, .form-group select:focus { outline: 2px solid var(--primary); background: #fff; }
+  .form-group input[readonly] { background: #eef1f7; color: #555; cursor: not-allowed; border-color: #d0d7e5; }
+  
+  .form-row { display: flex; gap: 10px; }
+  .form-row .form-group { flex: 1; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+  .modal-actions button { padding: 8px 16px; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 500; border: none; }
+  .btn-cancel { background: #f0f0f0; color: var(--text); }
+  .btn-save { background: var(--primary); color: #fff; }
+  .btn-save:hover { background: var(--primary-light); }
+
+  @media print {
+    .topbar, .controls, .lesson .hw, .btn-icon, .modal-overlay { display: none !important; }
+    body { background: #fff; }
+    .grid { grid-template-columns: repeat(3, 1fr) !important; gap: 8px; }
+    .day { break-inside: avoid; box-shadow: none; border: 1px solid #ccc; }
+    .day h2 { background: #8B0000 !important; color: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .lesson { padding: 6px 10px; }
+    .lesson .hw { display: none; }
+    .lesson .subject { font-size: 12px; }
+    .lesson .time { font-size: 11px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap">
+    <h1>Расписание <small>группа <span id="group-label">КИТо-210</span></small></h1>
+    <div class="topbar-actions">
+      <button class="add-btn" id="open-modal-btn">+ Добавить пару</button>
+      <button class="primary-action" id="print-btn">🖨 Печать</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="controls">
+    <label for="date-picker">Выберите дату:</label>
+    <input type="date" id="date-picker">
+    <span class="week-badge" id="week-badge">
+      <span class="dot"></span>
+      <span id="week-text">—</span>
+    </span>
+    <button class="btn-nav" id="today-btn">Сегодня</button>
+    <button class="btn-nav" id="prev-week">← Неделя</button>
+    <button class="btn-nav" id="next-week">Неделя →</button>
+  </div>
+
+  <!-- Убрана строка статуса -->
+  
+  <div class="grid" id="schedule"></div>
+</main>
+
+<!-- Модальное окно Мастера подстановок -->
+<div class="modal-overlay" id="modal">
+  <div class="modal">
+    <h3 id="modal-title">Добавить пару</h3>
+    <div class="modal-week-info" id="modal-week-info"></div>
+    
+    <form id="lesson-form">
+      <input type="hidden" id="lesson-id">
+      <input type="hidden" id="f-week-start">
+      
+      <div class="form-row">
+        <div class="form-group">
+          <label>День недели</label>
+          <select id="f-day" required>
+            <option value="1">Понедельник</option>
+            <option value="2">Вторник</option>
+            <option value="3">Среда</option>
+            <option value="4">Четверг</option>
+            <option value="5">Пятница</option>
+            <option value="6">Суббота</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Семестр</label>
+          <select id="f-semester" required>
+            <option value="1">1 семестр</option>
+            <option value="2">2 семестр</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label>Время начала</label>
+          <select id="f-start-time" required>
+            <!-- Опции генерируются в JS -->
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Конец (авто)</label>
+          <input type="text" id="f-end-time" readonly tabindex="-1">
+        </div>
+        <div class="form-group">
+          <label>№ пары (авто)</label>
+          <input type="text" id="f-pair-num" readonly tabindex="-1">
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Название предмета</label>
+        <select id="f-subject" required>
+          <!-- Опции генерируются в JS в зависимости от семестра -->
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label>Тип занятия</label>
+        <select id="f-type">
+          <option value="лек">Лекция (зелёный)</option>
+          <option value="пр">Практика (оранжевый)</option>
+          <option value="лаб">Лабораторная (фиолетовый)</option>
+          <option value="зачет">Зачёт (синий)</option>
+          <option value="экзамен">Экзамен (красный)</option>
+        </select>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn-cancel" id="modal-cancel">Отмена</button>
+        <button type="submit" class="btn-save">Сохранить</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  const GROUP_NAME = "КИТо-210";
+  // Обновили ключ, так как структура данных изменилась (добавлен week_start)
+  const STORAGE_KEY_SCHEDULE = "vgatu_schedule_v2"; 
+  const STORAGE_KEY_HW = "vgatu_hw_kito210_v7";
+  const DAYS = ["Понедельник","Вторник","Среда","Четверг","Пятница","Суббота"];
+
+  // ── РАСПИСАНИЕ ЗВОНКОВ ──
+  const BELL_SCHEDULE = {
+    "08:30": { pair: 1, end: "10:00" },
+    "10:15": { pair: 2, end: "11:45" },
+    "12:15": { pair: 3, end: "13:45" },
+    "14:00": { pair: 4, end: "15:30" },
+    "15:40": { pair: 5, end: "17:10" },
+    "17:20": { pair: 6, end: "18:50" },
+    "19:00": { pair: 7, end: "20:30" }
+  };
+
+  // ── СПИСКИ ПРЕДМЕТОВ ПО СЕМЕСТРАМ ──
+  const SUBJECTS_SEM1 = [
+    "Основы философии", "История России", "Психология общения",
+    "Иностранный язык в профессиональной деятельности", "Физическая культура",
+    "Элементы высшей математики", "Дискретная математика с элементами математической логики",
+    "Теория вероятностей и математическая статистика", "Экологические основы природопользования",
+    "Операционные системы и среды", "Архитектура аппаратных средств",
+    "Информационные технологии", "Основы алгоритмизации и программирования"
+  ];
+
+  const SUBJECTS_SEM2 = [
+    "Иностранный язык в профессиональной деятельности", "Физическая культура",
+    "Элементы высшей математики", "Дискретная математика с элементами математической логики",
+    "Теория вероятностей и математическая статистика", "Архитектура аппаратных средств",
+    "Основы алгоритмизации и программирования", "Безопасность жизнедеятельности",
+    "Основы проектирования баз данных", "Проектирование и разработка информационных систем",
+    "Технология проектирования и дизайн информационных систем",
+    "Инструментарий и технологии разработки кода информационных систем",
+    "Разработка дизайна веб-приложений", "Технология проектирования и разработки интерфейсов пользователя",
+    "Разработка графических изображений и мультимедиа",
+    "Цифровая экономика в профессиональной деятельности", "Грамотность в области цифровых решений",
+    "Критическое мышление", "Изучение и использование цифровых ресурсов"
+  ];
+
+  const $  = (s, r=document) => r.querySelector(s);
+  const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
+
+  const state = {
+    lessons: [],
+    selectedDate: new Date(),
+  };
+
+  // ── Инициализация данных ─────────────────
+  function initData() {
+    const startSelect = $("#f-start-time");
+    startSelect.innerHTML = '<option value="" disabled selected>Выберите время...</option>';
+    Object.keys(BELL_SCHEDULE).forEach(time => {
+      const opt = document.createElement("option");
+      opt.value = time;
+      opt.textContent = time;
+      startSelect.appendChild(opt);
+    });
+
+    populateSubjects(1);
+
+    const saved = localStorage.getItem(STORAGE_KEY_SCHEDULE);
+    if (saved) {
+      try { state.lessons = JSON.parse(saved); }
+      catch { state.lessons = []; }
+    } else {
+      state.lessons = [];
+    }
+  }
+
+  function populateSubjects(semester) {
+    const subjectSelect = $("#f-subject");
+    subjectSelect.innerHTML = '<option value="" disabled selected>Выберите предмет...</option>';
+    
+    const subjects = semester === 1 ? SUBJECTS_SEM1 : SUBJECTS_SEM2;
+    subjects.sort().forEach(sub => {
+      const opt = document.createElement("option");
+      opt.value = sub;
+      opt.textContent = sub;
+      subjectSelect.appendChild(opt);
+    });
+  }
+
+  function saveSchedule() {
+    localStorage.setItem(STORAGE_KEY_SCHEDULE, JSON.stringify(state.lessons));
+  }
+
+  // ── localStorage для ДЗ ──────────────────
+  function loadHomework() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY_HW) || "{}"); }
+    catch { return {}; }
+  }
+  function saveHomework(map) { localStorage.setItem(STORAGE_KEY_HW, JSON.stringify(map)); }
+  function getHw(key) { return loadHomework()[key] || ""; }
+  function setHw(key, text) {
+    const map = loadHomework();
+    if (text.trim()) map[key] = text; else delete map[key];
+    saveHomework(map);
+  }
+
+  function toYMD(d) {
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+
+  function homeworkKeyFor(dateYMD, lesson) {
+    const subject = (lesson.subject || "").toLowerCase().trim();
+    return `${GROUP_NAME}|${dateYMD}|${lesson.pair_number}|${subject}`;
+  }
+
+  // ── Отрисовка ────────────────────────────
+  function getWeekNumber(date) {
+    const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+    const dayNum = d.getUTCDay() || 7;
+    d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+    const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+    return Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+  }
+
+  function getMonday(date) {
+    const d = new Date(date);
+    const day = d.getDay();
+    const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+    return new Date(d.setDate(diff));
+  }
+
+  function updateWeekBadge() {
+    const monday = getMonday(state.selectedDate);
+    const weekNum = getWeekNumber(monday);
+    const fmt = d => d.toLocaleDateString("ru-RU", { day:"2-digit", month:"2-digit" });
+    $("#week-text").textContent = `${fmt(monday)} – ${fmt(new Date(monday.getTime() + 5*86400000))} · Неделя №${weekNum}`;
+  }
+
+  function render() {
+    const root = $("#schedule");
+    root.innerHTML = "";
+
+    const monday = getMonday(state.selectedDate);
+    const mondayStr = toYMD(monday); // Ключ текущей недели
+    const selDay = state.selectedDate.getDay();
+
+    const activeDays = [1, 2, 3, 4, 5]; 
+    root.style.gridTemplateColumns = `repeat(${activeDays.length}, minmax(0, 1fr))`;
+
+    for (const d of activeDays) {
+      // Фильтруем пары по конкретной неделе (по дате понедельника)
+      const dayLessons = state.lessons
+        .filter(l => l.week_start === mondayStr && l.day_index === d)
+        .sort((a, b) => a.pair_number - b.pair_number);
+
+      const dayEl = document.createElement("section");
+      dayEl.className = "day";
+      if (d === selDay) dayEl.classList.add("today");
+
+      const dayDate = new Date(monday);
+      dayDate.setDate(monday.getDate() + d - 1);
+      const dayDateStr = dayDate.toLocaleDateString("ru-RU", { day:"2-digit", month:"2-digit" });
+
+      const h2 = document.createElement("h2");
+      h2.innerHTML = `<span>${DAYS[d-1]}</span><span class="count">${dayDateStr} · ${dayLessons.length}</span>`;
+      dayEl.appendChild(h2);
+
+      if (!dayLessons.length) {
+        dayEl.insertAdjacentHTML("beforeend", `<div class="empty">Нет пар</div>`);
+      } else {
+        dayLessons.forEach(l => dayEl.appendChild(renderLesson(l, toYMD(dayDate), dayDateStr)));
+      }
+
+      root.appendChild(dayEl);
+    }
+  }
+
+  function lessonTypeClass(type) {
+    const t = (type || "").toLowerCase();
+    if (/экз/.test(t)) return "exam";
+    if (/зач/.test(t)) return "credit";
+    if (/лек/.test(t)) return "lecture";
+    if (/лаб/.test(t)) return "lab";
+    if (/(^|[^а-яё])пр|прак/.test(t)) return "practice";
+    return "";
+  }
+
+  function renderLesson(l, dateYMD, dateStr) {
+    const el = document.createElement("div");
+    el.className = "lesson " + lessonTypeClass(l.lesson_type);
+
+    const timeRange = l.time_start && l.time_end ? `${l.time_start}–${l.time_end}` : (l.time_start || "");
+    const typeLabel = l.lesson_type ? l.lesson_type.toUpperCase() : "";
+    const key = homeworkKeyFor(dateYMD, l);
+
+    el.innerHTML = `
+      <div class="time">
+        <span class="time-range">${timeRange}</span>
+        ${typeLabel ? `<span class="type-badge">${typeLabel}</span>` : ""}
+      </div>
+      <div class="subject">${escapeHtml(l.subject)}</div>
+      <div class="lesson-footer">
+        <textarea class="hw" rows="1" data-date="${dateYMD}" placeholder="Что задали? (на ${dateStr})">${escapeHtml(getHw(key))}</textarea>
+        <div class="lesson-actions">
+          <button class="btn-icon edit" onclick="editLesson(${l.id})" title="Редактировать">✏️</button>
+          <button class="btn-icon delete" onclick="deleteLesson(${l.id})" title="Удалить">✕</button>
+        </div>
+      </div>
+    `;
+
+    const ta = el.querySelector("textarea");
+    const commit = () => {
+      setHw(key, ta.value);
+      ta.classList.add("saved");
+      setTimeout(() => ta.classList.remove("saved"), 800);
+    };
+    ta.addEventListener("blur", commit);
+    ta.addEventListener("keydown", e => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); ta.blur(); }
+    });
+
+    return el;
+  }
+
+  function escapeHtml(s) {
+    return String(s ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+  }
+
+  // ── Логика Мастера подстановок ──
+  const modal = $("#modal");
+  const form = $("#lesson-form");
+  const startTimeSelect = $("#f-start-time");
+  const endTimeInput = $("#f-end-time");
+  const pairNumInput = $("#f-pair-num");
+  const semesterSelect = $("#f-semester");
+
+  semesterSelect.addEventListener("change", (e) => {
+    populateSubjects(parseInt(e.target.value));
+  });
+
+  startTimeSelect.addEventListener("change", (e) => {
+    const time = e.target.value;
+    if (time && BELL_SCHEDULE[time]) {
+      endTimeInput.value = BELL_SCHEDULE[time].end;
+      pairNumInput.value = BELL_SCHEDULE[time].pair;
+    } else {
+      endTimeInput.value = "";
+      pairNumInput.value = "";
+    }
+  });
+
+  function showModal(isEdit = false, lesson = null) {
+    form.reset();
+    $("#lesson-id").value = "";
+    $("#modal-title").textContent = isEdit ? "Редактировать пару" : "Добавить пару";
+    
+    const monday = getMonday(state.selectedDate);
+    const mondayStr = toYMD(monday);
+    const sunday = new Date(monday.getTime() + 6*86400000);
+    
+    $("#f-week-start").value = mondayStr;
+    $("#modal-week-info").textContent = `Неделя: ${monday.toLocaleDateString('ru-RU')} — ${sunday.toLocaleDateString('ru-RU')}`;
+
+    if (isEdit && lesson) {
+      $("#lesson-id").value = lesson.id;
+      $("#f-day").value = lesson.day_index;
+      semesterSelect.value = lesson.semester || 1;
+      populateSubjects(lesson.semester || 1);
+      
+      startTimeSelect.value = lesson.time_start;
+      startTimeSelect.dispatchEvent(new Event('change'));
+
+      if (!endTimeInput.value) {
+          endTimeInput.value = lesson.time_end;
+          pairNumInput.value = lesson.pair_number;
+      }
+      $("#f-subject").value = lesson.subject;
+      $("#f-type").value = lesson.lesson_type;
+    } else {
+      // Новые данные по умолчанию
+      $("#f-day").value = state.selectedDate.getDay() || 1;
+      semesterSelect.value = "1";
+      populateSubjects(1);
+      endTimeInput.value = "";
+      pairNumInput.value = "";
+    }
+
+    modal.classList.add("active");
+  }
+
+  $("#open-modal-btn").addEventListener("click", () => showModal(false));
+  $("#modal-cancel").addEventListener("click", () => modal.classList.remove("active"));
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const id = $("#lesson-id").value;
+    
+    if (!startTimeSelect.value) {
+      alert("Пожалуйста, выберите время начала пары.");
+      return;
+    }
+
+    const lessonData = {
+      id: id ? parseInt(id) : Date.now(),
+      week_start: $("#f-week-start").value, // <--- Привязка к конкретной неделе
+      day_index: parseInt($("#f-day").value),
+      pair_number: parseInt(pairNumInput.value),
+      time_start: startTimeSelect.value,
+      time_end: endTimeInput.value,
+      semester: parseInt(semesterSelect.value),
+      subject: $("#f-subject").value,
+      lesson_type: $("#f-type").value
+    };
+
+    if (id) {
+      const idx = state.lessons.findIndex(l => l.id === lessonData.id);
+      if (idx !== -1) state.lessons[idx] = lessonData;
+    } else {
+      state.lessons.push(lessonData);
+    }
+
+    saveSchedule();
+    render();
+    modal.classList.remove("active");
+  });
+
+  window.editLesson = (id) => {
+    const lesson = state.lessons.find(l => l.id === id);
+    if (!lesson) return;
+    showModal(true, lesson);
+  };
+
+  window.deleteLesson = (id) => {
+    if (!confirm("Удалить эту пару?")) return;
+    state.lessons = state.lessons.filter(l => l.id !== id);
+    saveSchedule();
+    render();
+  };
+
+  // ── Управление датами ────────────────────
+  $("#date-picker").addEventListener("change", e => {
+    state.selectedDate = new Date(e.target.value + "T12:00:00");
+    updateWeekBadge();
+    render();
+  });
+
+  $("#today-btn").addEventListener("click", () => {
+    state.selectedDate = new Date();
+    $("#date-picker").value = toYMD(state.selectedDate);
+    updateWeekBadge();
+    render();
+  });
+
+  $("#prev-week").addEventListener("click", () => {
+    state.selectedDate.setDate(state.selectedDate.getDate() - 7);
+    $("#date-picker").value = toYMD(state.selectedDate);
+    updateWeekBadge();
+    render();
+  });
+
+  $("#next-week").addEventListener("click", () => {
+    state.selectedDate.setDate(state.selectedDate.getDate() + 7);
+    $("#date-picker").value = toYMD(state.selectedDate);
+    updateWeekBadge();
+    render();
+  });
+
+  $("#print-btn").addEventListener("click", () => window.print());
+
+  // ── Старт ────────────────────────────────
+  initData();
+  state.selectedDate = new Date();
+  $("#date-picker").value = toYMD(state.selectedDate);
+  updateWeekBadge();
+  render();
+
+})();
+</script>
+</body>
+</html>
