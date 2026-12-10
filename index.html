@@ -310,9 +310,8 @@
   </div>
 </div>
 
-<!-- 👇👇👇 ПОДКЛЮЧЕНИЕ FIREBASE 👇👇👇 -->
+<!-- ПОДКЛЮЧЕНИЕ FIREBASE -->
 <script type="module">
-  // Импортируем функции из CDN
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
   import { getDatabase, ref, onValue, set } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
   import { getAnalytics } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-analytics.js";
@@ -328,30 +327,18 @@
     measurementId: "G-S8FTGEEJDS"
   };
 
-  // Инициализация Firebase
   const app = initializeApp(firebaseConfig);
-  
-  // Попытка инициализировать аналитику (необязательно, но вы просили)
-  try {
-    getAnalytics(app);
-  } catch (e) {
-    console.warn("Аналитика не запущена (возможно, блокировщик рекламы).", e);
-  }
+  try { getAnalytics(app); } catch (e) { console.warn("Аналитика не запущена", e); }
 
   const db = getDatabase(app);
-
-  // Передаем функции в глобальную область, чтобы основной скрипт мог их использовать
   window.firebaseDB = db;
   window.firebaseRef = ref;
   window.firebaseOnValue = onValue;
   window.firebaseSet = set;
-
-  // Сообщаем, что Firebase готов
   window.dispatchEvent(new Event('firebase-ready'));
 </script>
-<!-- 👆👆👆 КОНЕЦ БЛОКА FIREBASE 👆👆👆 -->
 
-<!-- 👇👇👇 ОСНОВНОЙ СКРИПТ САЙТА 👇👇👇 -->
+<!-- ОСНОВНОЙ СКРИПТ САЙТА -->
 <script>
 (() => {
   "use strict";
@@ -361,7 +348,6 @@
   const STORAGE_KEY_HW = "vgatu_hw_kito210_v7";
   const DAYS = ["Понедельник","Вторник","Среда","Четверг","Пятница","Суббота"];
 
-  // ── РАСПИСАНИЕ ЗВОНКОВ ──
   const BELL_SCHEDULE = {
     "08:30": { pair: 1, end: "10:00" },
     "10:15": { pair: 2, end: "11:45" },
@@ -372,7 +358,6 @@
     "19:00": { pair: 7, end: "20:30" }
   };
 
-  // ── СПИСКИ ПРЕДМЕТОВ ПО СЕМЕСТРАМ ──
   const SUBJECTS_SEM1 = [
     "Основы философии", "История России", "Психология общения",
     "Иностранный язык в профессиональной деятельности", "Физическая культура",
@@ -403,12 +388,9 @@
     selectedDate: new Date(),
   };
 
-  // Кэш домашних заданий
   let localHomeworkCache = {};
 
-  // ── Инициализация данных ─────────────────
   function initData() {
-    // Заполняем селект времени
     const startSelect = $("#f-start-time");
     startSelect.innerHTML = '<option value="" disabled selected>Выберите время...</option>';
     Object.keys(BELL_SCHEDULE).forEach(time => {
@@ -420,7 +402,6 @@
 
     populateSubjects(1);
 
-    // Загружаем кэш из localStorage для мгновенного отображения до ответа Firebase
     const saved = localStorage.getItem(STORAGE_KEY_SCHEDULE);
     if (saved) {
       try { state.lessons = JSON.parse(saved); } catch { state.lessons = []; }
@@ -430,37 +411,43 @@
       try { localHomeworkCache = JSON.parse(savedHw); } catch { localHomeworkCache = {}; }
     }
 
-    // --- СИНХРОНИЗАЦИЯ С FIREBASE ---
-    window.addEventListener('firebase-ready', () => {
-      // Слушаем изменения в базе (единый путь 'kito210/data')
+    // --- ИСПРАВЛЕННАЯ СИНХРОНИЗАЦИЯ С FIREBASE ---
+    const connectToFirebase = () => {
       window.firebaseOnValue(window.firebaseRef(window.firebaseDB, 'kito210/data'), (snapshot) => {
         const data = snapshot.val();
         
         if (data) {
-          if (data.lessons) state.lessons = data.lessons;
-          if (data.homework) localHomeworkCache = data.homework;
+          if (data.lessons) {
+            // ФИКС: Firebase превращает массивы в объекты. Возвращаем обратно в массив.
+            state.lessons = Array.isArray(data.lessons) ? data.lessons : Object.values(data.lessons);
+          }
+          if (data.homework) {
+            localHomeworkCache = data.homework;
+          }
           
-          // Обновляем локальное хранилище
           localStorage.setItem(STORAGE_KEY_SCHEDULE, JSON.stringify(state.lessons));
           localStorage.setItem(STORAGE_KEY_HW, JSON.stringify(localHomeworkCache));
           
-          // Перерисовываем только если пользователь НЕ вводит сейчас текст
-          // (чтобы у него не сбивался курсор при вводе ДЗ)
-          if (document.activeElement.tagName !== 'TEXTAREA') {
+          if (document.activeElement && document.activeElement.tagName !== 'TEXTAREA') {
             render();
           }
         } else {
-            // Если база пустая (первый запуск), просто отрисовываем
-            render();
+          render();
         }
       });
-    });
+    };
+
+    // Защита от гонки событий (если Firebase загрузился быстрее, чем мы добавили слушатель)
+    if (window.firebaseDB) {
+      connectToFirebase();
+    } else {
+      window.addEventListener('firebase-ready', connectToFirebase);
+    }
   }
 
   function populateSubjects(semester) {
     const subjectSelect = $("#f-subject");
     subjectSelect.innerHTML = '<option value="" disabled selected>Выберите предмет...</option>';
-    
     const subjects = semester === 1 ? SUBJECTS_SEM1 : SUBJECTS_SEM2;
     subjects.sort().forEach(sub => {
       const opt = document.createElement("option");
@@ -470,7 +457,6 @@
     });
   }
 
-  // Функция отправки всех данных в Firebase
   function syncToFirebase() {
     if (window.firebaseSet && window.firebaseDB && window.firebaseRef) {
       const dataToSync = { 
@@ -487,7 +473,6 @@
     syncToFirebase();
   }
 
-  // ── Работа с ДЗ ──────────────────
   function getHw(key) { 
     return localHomeworkCache[key] || ""; 
   }
@@ -511,7 +496,6 @@
     return `${GROUP_NAME}|${dateYMD}|${lesson.pair_number}|${subject}`;
   }
 
-  // ── Отрисовка ────────────────────────────
   function getWeekNumber(date) {
     const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
     const dayNum = d.getUTCDay() || 7;
@@ -623,7 +607,6 @@
     return String(s ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
   }
 
-  // ── Логика Мастера подстановок ──
   const modal = $("#modal");
   const form = $("#lesson-form");
   const startTimeSelect = $("#f-start-time");
@@ -733,7 +716,6 @@
     render();
   };
 
-  // ── Управление датами ────────────────────
   $("#date-picker").addEventListener("change", e => {
     state.selectedDate = new Date(e.target.value + "T12:00:00");
     updateWeekBadge();
@@ -763,7 +745,6 @@
 
   $("#print-btn").addEventListener("click", () => window.print());
 
-  // ── Старт ────────────────────────────────
   initData();
   state.selectedDate = new Date();
   $("#date-picker").value = toYMD(state.selectedDate);
