@@ -233,8 +233,6 @@
     <button class="btn-nav" id="next-week">Неделя →</button>
   </div>
 
-  <!-- Убрана строка статуса -->
-  
   <div class="grid" id="schedule"></div>
 </main>
 
@@ -312,12 +310,40 @@
   </div>
 </div>
 
+<!-- 👇👇👇 ПОДКЛЮЧЕНИЕ FIREBASE 👇👇👇 -->
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import { getDatabase, ref, onValue, set } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyADS-3edfO9EJpxDlSus6mxs4mtx4bOTaE",
+    authDomain: "kito-210-schedule.firebaseapp.com",
+    databaseURL: "https://kito-210-schedule-default-rtdb.europe-west1.firebasedatabase.app",
+    projectId: "kito-210-schedule",
+    storageBucket: "kito-210-schedule.firebasestorage.app",
+    messagingSenderId: "703989744273",
+    appId: "1:703989744273:web:5e1e2b0a49c7b6b0013530",
+    measurementId: "G-S8FTGEEJDS"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getDatabase(app);
+
+  window.firebaseDB = db;
+  window.firebaseRef = ref;
+  window.firebaseOnValue = onValue;
+  window.firebaseSet = set;
+
+  window.dispatchEvent(new Event('firebase-ready'));
+</script>
+<!-- 👆👆👆 КОНЕЦ БЛОКА FIREBASE 👆👆👆 -->
+
+<!-- 👇👇👇 ОСНОВНОЙ СКРИПТ САЙТА 👇👇👇 -->
 <script>
 (() => {
   "use strict";
 
   const GROUP_NAME = "КИТо-210";
-  // Обновили ключ, так как структура данных изменилась (добавлен week_start)
   const STORAGE_KEY_SCHEDULE = "vgatu_schedule_v2"; 
   const STORAGE_KEY_HW = "vgatu_hw_kito210_v7";
   const DAYS = ["Понедельник","Вторник","Среда","Четверг","Пятница","Суббота"];
@@ -358,12 +384,14 @@
   ];
 
   const $  = (s, r=document) => r.querySelector(s);
-  const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
-
+  
   const state = {
     lessons: [],
     selectedDate: new Date(),
   };
+
+  // Кэш домашних заданий (чтобы не дергать базу при каждой перерисовке)
+  let localHomeworkCache = {};
 
   // ── Инициализация данных ─────────────────
   function initData() {
@@ -378,13 +406,36 @@
 
     populateSubjects(1);
 
+    // Пытаемся загрузить из localStorage пока грузится Firebase
     const saved = localStorage.getItem(STORAGE_KEY_SCHEDULE);
     if (saved) {
-      try { state.lessons = JSON.parse(saved); }
-      catch { state.lessons = []; }
-    } else {
-      state.lessons = [];
+      try { state.lessons = JSON.parse(saved); } catch { state.lessons = []; }
     }
+    const savedHw = localStorage.getItem(STORAGE_KEY_HW);
+    if (savedHw) {
+      try { localHomeworkCache = JSON.parse(savedHw); } catch { localHomeworkCache = {}; }
+    }
+
+    // --- СИНХРОНИЗАЦИЯ С FIREBASE ---
+    window.addEventListener('firebase-ready', () => {
+      // 1. Слушаем изменения расписания
+      window.firebaseOnValue(window.firebaseRef(window.firebaseDB, 'kito210/schedule'), (snapshot) => {
+        const data = snapshot.val();
+        if (data) {
+          state.lessons = data;
+          localStorage.setItem(STORAGE_KEY_SCHEDULE, JSON.stringify(state.lessons));
+          render(); // Перерисовываем при обновлении
+        }
+      });
+
+      // 2. Слушаем изменения домашних заданий
+      window.firebaseOnValue(window.firebaseRef(window.firebaseDB, 'kito210/homework'), (snapshot) => {
+        const data = snapshot.val();
+        localHomeworkCache = data || {};
+        localStorage.setItem(STORAGE_KEY_HW, JSON.stringify(localHomeworkCache));
+        render(); // Перерисовываем, чтобы обновить текст в полях
+      });
+    });
   }
 
   function populateSubjects(semester) {
@@ -402,19 +453,43 @@
 
   function saveSchedule() {
     localStorage.setItem(STORAGE_KEY_SCHEDULE, JSON.stringify(state.lessons));
+    
+    // Синхронизация с Firebase
+    if (window.firebaseSet && window.firebaseDB && window.firebaseRef) {
+      window.firebaseSet(window.firebaseRef(window.firebaseDB, 'kito210/schedule'), state.lessons)
+        .catch((error) => console.error("Ошибка Firebase:", error));
+    }
   }
 
-  // ── localStorage для ДЗ ──────────────────
+  // ── Работа с ДЗ ──────────────────
   function loadHomework() {
-    try { return JSON.parse(localStorage.getItem(STORAGE_KEY_HW) || "{}"); }
-    catch { return {}; }
+    return localHomeworkCache;
   }
-  function saveHomework(map) { localStorage.setItem(STORAGE_KEY_HW, JSON.stringify(map)); }
-  function getHw(key) { return loadHomework()[key] || ""; }
+  
+  function getHw(key) { 
+    return localHomeworkCache[key] || ""; 
+  }
+
   function setHw(key, text) {
-    const map = loadHomework();
-    if (text.trim()) map[key] = text; else delete map[key];
-    saveHomework(map);
+    if (text.trim()) {
+      localHomeworkCache[key] = text;
+    } else {
+      delete localHomeworkCache[key];
+    }
+    localStorage.setItem(STORAGE_KEY_HW, JSON.stringify(localHomeworkCache));
+
+    // Синхронизация с Firebase (заменяем недопустимые символы в ключе)
+    if (window.firebaseSet && window.firebaseDB && window.firebaseRef) {
+      const safeKey = key.replace(/[.#$\[\]\/]/g, '_');
+      if (text.trim()) {
+        window.firebaseSet(window.firebaseRef(window.firebaseDB, `kito210/homework/${safeKey}`), text)
+          .catch((error) => console.error("Ошибка Firebase:", error));
+      } else {
+        // Удаляем из базы, если текст стерт
+        window.firebaseSet(window.firebaseRef(window.firebaseDB, `kito210/homework/${safeKey}`), null)
+          .catch((error) => console.error("Ошибка Firebase:", error));
+      }
+    }
   }
 
   function toYMD(d) {
@@ -454,14 +529,13 @@
     root.innerHTML = "";
 
     const monday = getMonday(state.selectedDate);
-    const mondayStr = toYMD(monday); // Ключ текущей недели
+    const mondayStr = toYMD(monday);
     const selDay = state.selectedDate.getDay();
 
     const activeDays = [1, 2, 3, 4, 5]; 
     root.style.gridTemplateColumns = `repeat(${activeDays.length}, minmax(0, 1fr))`;
 
     for (const d of activeDays) {
-      // Фильтруем пары по конкретной неделе (по дате понедельника)
       const dayLessons = state.lessons
         .filter(l => l.week_start === mondayStr && l.day_index === d)
         .sort((a, b) => a.pair_number - b.pair_number);
@@ -590,7 +664,6 @@
       $("#f-subject").value = lesson.subject;
       $("#f-type").value = lesson.lesson_type;
     } else {
-      // Новые данные по умолчанию
       $("#f-day").value = state.selectedDate.getDay() || 1;
       semesterSelect.value = "1";
       populateSubjects(1);
@@ -615,7 +688,7 @@
 
     const lessonData = {
       id: id ? parseInt(id) : Date.now(),
-      week_start: $("#f-week-start").value, // <--- Привязка к конкретной неделе
+      week_start: $("#f-week-start").value,
       day_index: parseInt($("#f-day").value),
       pair_number: parseInt(pairNumInput.value),
       time_start: startTimeSelect.value,
