@@ -312,8 +312,10 @@
 
 <!-- 👇👇👇 ПОДКЛЮЧЕНИЕ FIREBASE 👇👇👇 -->
 <script type="module">
+  // Импортируем функции из CDN
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
   import { getDatabase, ref, onValue, set } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+  import { getAnalytics } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-analytics.js";
 
   const firebaseConfig = {
     apiKey: "AIzaSyADS-3edfO9EJpxDlSus6mxs4mtx4bOTaE",
@@ -326,14 +328,25 @@
     measurementId: "G-S8FTGEEJDS"
   };
 
+  // Инициализация Firebase
   const app = initializeApp(firebaseConfig);
+  
+  // Попытка инициализировать аналитику (необязательно, но вы просили)
+  try {
+    getAnalytics(app);
+  } catch (e) {
+    console.warn("Аналитика не запущена (возможно, блокировщик рекламы).", e);
+  }
+
   const db = getDatabase(app);
 
+  // Передаем функции в глобальную область, чтобы основной скрипт мог их использовать
   window.firebaseDB = db;
   window.firebaseRef = ref;
   window.firebaseOnValue = onValue;
   window.firebaseSet = set;
 
+  // Сообщаем, что Firebase готов
   window.dispatchEvent(new Event('firebase-ready'));
 </script>
 <!-- 👆👆👆 КОНЕЦ БЛОКА FIREBASE 👆👆👆 -->
@@ -390,11 +403,12 @@
     selectedDate: new Date(),
   };
 
-  // Кэш домашних заданий (чтобы не дергать базу при каждой перерисовке)
+  // Кэш домашних заданий
   let localHomeworkCache = {};
 
   // ── Инициализация данных ─────────────────
   function initData() {
+    // Заполняем селект времени
     const startSelect = $("#f-start-time");
     startSelect.innerHTML = '<option value="" disabled selected>Выберите время...</option>';
     Object.keys(BELL_SCHEDULE).forEach(time => {
@@ -406,7 +420,7 @@
 
     populateSubjects(1);
 
-    // Пытаемся загрузить из localStorage пока грузится Firebase
+    // Загружаем кэш из localStorage для мгновенного отображения до ответа Firebase
     const saved = localStorage.getItem(STORAGE_KEY_SCHEDULE);
     if (saved) {
       try { state.lessons = JSON.parse(saved); } catch { state.lessons = []; }
@@ -418,22 +432,27 @@
 
     // --- СИНХРОНИЗАЦИЯ С FIREBASE ---
     window.addEventListener('firebase-ready', () => {
-      // 1. Слушаем изменения расписания
-      window.firebaseOnValue(window.firebaseRef(window.firebaseDB, 'kito210/schedule'), (snapshot) => {
+      // Слушаем изменения в базе (единый путь 'kito210/data')
+      window.firebaseOnValue(window.firebaseRef(window.firebaseDB, 'kito210/data'), (snapshot) => {
         const data = snapshot.val();
+        
         if (data) {
-          state.lessons = data;
+          if (data.lessons) state.lessons = data.lessons;
+          if (data.homework) localHomeworkCache = data.homework;
+          
+          // Обновляем локальное хранилище
           localStorage.setItem(STORAGE_KEY_SCHEDULE, JSON.stringify(state.lessons));
-          render(); // Перерисовываем при обновлении
+          localStorage.setItem(STORAGE_KEY_HW, JSON.stringify(localHomeworkCache));
+          
+          // Перерисовываем только если пользователь НЕ вводит сейчас текст
+          // (чтобы у него не сбивался курсор при вводе ДЗ)
+          if (document.activeElement.tagName !== 'TEXTAREA') {
+            render();
+          }
+        } else {
+            // Если база пустая (первый запуск), просто отрисовываем
+            render();
         }
-      });
-
-      // 2. Слушаем изменения домашних заданий
-      window.firebaseOnValue(window.firebaseRef(window.firebaseDB, 'kito210/homework'), (snapshot) => {
-        const data = snapshot.val();
-        localHomeworkCache = data || {};
-        localStorage.setItem(STORAGE_KEY_HW, JSON.stringify(localHomeworkCache));
-        render(); // Перерисовываем, чтобы обновить текст в полях
       });
     });
   }
@@ -451,21 +470,24 @@
     });
   }
 
-  function saveSchedule() {
-    localStorage.setItem(STORAGE_KEY_SCHEDULE, JSON.stringify(state.lessons));
-    
-    // Синхронизация с Firebase
+  // Функция отправки всех данных в Firebase
+  function syncToFirebase() {
     if (window.firebaseSet && window.firebaseDB && window.firebaseRef) {
-      window.firebaseSet(window.firebaseRef(window.firebaseDB, 'kito210/schedule'), state.lessons)
-        .catch((error) => console.error("Ошибка Firebase:", error));
+      const dataToSync = { 
+        lessons: state.lessons, 
+        homework: localHomeworkCache 
+      };
+      window.firebaseSet(window.firebaseRef(window.firebaseDB, 'kito210/data'), dataToSync)
+        .catch((error) => console.error("Ошибка сохранения в Firebase:", error));
     }
   }
 
-  // ── Работа с ДЗ ──────────────────
-  function loadHomework() {
-    return localHomeworkCache;
+  function saveSchedule() {
+    localStorage.setItem(STORAGE_KEY_SCHEDULE, JSON.stringify(state.lessons));
+    syncToFirebase();
   }
-  
+
+  // ── Работа с ДЗ ──────────────────
   function getHw(key) { 
     return localHomeworkCache[key] || ""; 
   }
@@ -477,19 +499,7 @@
       delete localHomeworkCache[key];
     }
     localStorage.setItem(STORAGE_KEY_HW, JSON.stringify(localHomeworkCache));
-
-    // Синхронизация с Firebase (заменяем недопустимые символы в ключе)
-    if (window.firebaseSet && window.firebaseDB && window.firebaseRef) {
-      const safeKey = key.replace(/[.#$\[\]\/]/g, '_');
-      if (text.trim()) {
-        window.firebaseSet(window.firebaseRef(window.firebaseDB, `kito210/homework/${safeKey}`), text)
-          .catch((error) => console.error("Ошибка Firebase:", error));
-      } else {
-        // Удаляем из базы, если текст стерт
-        window.firebaseSet(window.firebaseRef(window.firebaseDB, `kito210/homework/${safeKey}`), null)
-          .catch((error) => console.error("Ошибка Firebase:", error));
-      }
-    }
+    syncToFirebase();
   }
 
   function toYMD(d) {
